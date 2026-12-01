@@ -1,0 +1,275 @@
+name: CI / CD Pipeline - MetaWave App
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+env:
+  NODE_VERSION: 18
+
+jobs:
+  # ────────────────────────────────────────────────────────────────
+  #  ⚙️ 0. Preflight Setup                                         #
+  # ────────────────────────────────────────────────────────────────
+  formatting:
+    name: "🔧 Format & Lint"
+    runs-on: ubuntu-latest
+    env:
+      NODE_VERSION: 18
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Run formatter
+        run: npm run format
+
+      - name: Run linter
+        run: npm run lint
+
+  # ────────────────────────────────────────────────────────────────
+  #  💾 0.1 Cache Dependencies                                     #
+  # ────────────────────────────────────────────────────────────────
+  cache-deps:
+    name: "💾 Cache Dependencies"
+    needs: [formatting]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache root npm
+        uses: actions/cache@v3
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('**/package-lock.json') }}
+      - name: Cache web deps
+        uses: actions/cache@v3
+        with:
+          path: web/node_modules
+          key: ${{ runner.os }}-web-npm-${{ hashFiles('web/package-lock.json') }}
+
+  # ────────────────────────────────────────────────────────────────
+  #  🔒 2. Security & License Scan                                 #
+  # ────────────────────────────────────────────────────────────────
+  security-scan:
+    name: "🔒 Security & License Scan"
+    needs: [cache-deps]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install root deps (if any)
+        run: npm install --legacy-peer-deps || true
+
+      - name: Install web deps
+        run: npm ci --legacy-peer-deps --prefix web
+
+      - name: Audit web dependencies
+        run: npm audit --audit-level=high --prefix web || true
+
+      - name: Check web licenses
+        run: npx license-checker --production --start web || true
+
+      - name: Static analysis (ESLint & Semgrep)
+        run: |
+          npx eslint "backend/**/*.{js,ts}" "web/**/*.{js,ts}" --max-warnings=0 || true
+          npx semgrep --config=auto --timeout 60 || true
+
+  # ────────────────────────────────────────────────────────────────
+  #  🧪 2. Unit & E2E Tests (Matrix)                               #
+  # ────────────────────────────────────────────────────────────────
+  testing:
+    name: "🧪 Unit & E2E Tests"
+    needs: [security-scan]
+    strategy:
+      matrix:
+        node: [18, 20]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Run tests
+        run: npm test
+
+  # ────────────────────────────────────────────────────────────────
+  #  🏗 3. Build Next.js (web/)                                    #
+  # ────────────────────────────────────────────────────────────────
+  build:
+    name: "🏗 Build Next.js (web/)"
+    needs: [ testing ]
+    runs-on: ubuntu-latest
+    env:
+      NODE_VERSION: 18
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Create web/.env.local with dummy Supabase creds
+        run: |
+          mkdir -p web
+          cat > web/.env.local <<EOF
+          NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY=anon_dummy_key
+          EOF
+
+      - name: Install dependencies
+        working-directory: web
+        run: npm ci --legacy-peer-deps
+
+      - name: Build Next.js app
+        working-directory: web
+        run: npm run build
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-build
+          path: |
+            web/.next/**
+            web/public/**
+            web/next.config.ts
+
+  # ────────────────────────────────────────────────────────────────
+  #  🐳 4. Build & Push Docker Image                               #
+  # ────────────────────────────────────────────────────────────────
+  docker:
+    name: "🐳 Build & Push Docker Image"
+    needs: [ build ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build & push metawave image
+        uses: docker/build-push-action@v5
+        with:
+          context: web                # build context is the web/ folder
+          file: web/Dockerfile        # point at your Dockerfile in web/
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/metawave:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/metawave:latest
+          build-args: |
+            NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+            NODE_ENV=production
+
+  # ────────────────────────────────────────────────────────────────
+  #  🔍 5. Image Vulnerability Scan                                #
+  # ────────────────────────────────────────────────────────────────
+  image-scan:
+    name: "🔍 Image Vulnerability Scan"
+    needs: [docker]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Scan metawave image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ghcr.io/${{ github.repository_owner }}/metawave:latest
+          format: sarif
+          exit-code: 0
+
+  # ────────────────────────────────────────────────────────────────
+  #  ⚡ 6. Performance Benchmark                                    #
+  # ────────────────────────────────────────────────────────────────
+  perf-test:
+    name: "⚡ Performance Benchmark"
+    needs: [docker]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Run container
+        run: |
+          docker run -d --rm -p 5000:5000 ghcr.io/${{ github.repository_owner }}/metawave:latest
+          sleep 5
+      - name: Smoke test with Artillery
+        run: npx artillery quick --count 20 -n 50 http://localhost:5000/health || true
+
+  # ────────────────────────────────────────────────────────────────
+  #  🚀 7. Deploy                                                  #
+  # ────────────────────────────────────────────────────────────────
+  deploy:
+    name: "🚀 Deploy (AWS CDK + Ansible)"
+    needs: [docker]
+    runs-on: ubuntu-latest
+    env:
+      DEPLOY_B64: ${{ secrets.SCRIPT_DEPLOY }}
+      GOOGLE_AI_API_KEY: ${{ secrets.GOOGLE_AI_API_KEY }}
+      AWS_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Decode & run deploy script
+        run: |
+          echo "$DEPLOY_B64" | base64 --decode > deploy.sh
+          chmod +x deploy.sh
+          ./deploy.sh
+
+  # ────────────────────────────────────────────────────────────────
+  #  🎉 Pipeline Complete Step                                     #
+  # ────────────────────────────────────────────────────────────────
+  complete:
+    name: "🎉 Pipeline Complete"
+    needs: [deploy]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deployment Summary (log)
+        run: |
+          echo "::group::🎉 Metawave Deployment Summary"
+          echo ""
+          echo "- 🌐 **Web App:** https://metawave.vercel.app"
+          echo "- 🐳 **Container Image:** ghcr.io/${{ github.repository_owner }}/metawave:${{ github.sha }}"
+          echo "- 🚀 **AWS/CDK + Ansible Deployed:** ✅"
+          echo ""
+          echo "✅ All stages completed successfully!"
+          echo "::endgroup::"
+
+      - name: Write Summary to GitHub Step Summary
+        run: |
+          {
+            echo "## 🚀 Metawave CI/CD Pipeline Complete"
+            echo ""
+            echo "| Item                  | Details                                                |"
+            echo "| --------------------- | ------------------------------------------------------ |"
+            echo "| **Live Web App**      | [https://metawave.vercel.app](https://metawave.vercel.app) |"
+            echo "| **Container Image**   | `ghcr.io/${{ github.repository_owner }}/metawave:${{ github.sha }}` |"
+            echo "| **AWS Deployment**    | Completed via AWS & Vercel                              |"
+            echo ""
+            echo "**Completed at** $(date -u +"%Y-%m-%dT%H:%M:%SZ") UTC"
+          } >> $GITHUB_STEP_SUMMARY

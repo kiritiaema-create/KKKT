@@ -1,0 +1,207 @@
+-- Apply after the existing MetaWave schema. Admins must be assigned through
+-- Supabase Auth app_metadata; clients cannot grant themselves this claim.
+
+CREATE OR REPLACE FUNCTION public.is_catalog_admin()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT COALESCE(auth.jwt() -> 'app_metadata' ->> 'role' = 'admin', false);
+$$;
+
+ALTER TABLE public.tracks
+  ADD COLUMN IF NOT EXISTS genre text NOT NULL DEFAULT 'Gospel',
+  ADD COLUMN IF NOT EXISTS review_status text NOT NULL DEFAULT 'pending';
+
+ALTER TABLE public.tracks
+  DROP CONSTRAINT IF EXISTS tracks_review_status_check;
+
+ALTER TABLE public.tracks
+  ADD CONSTRAINT tracks_review_status_check
+  CHECK (review_status IN ('pending', 'approved', 'rejected'));
+
+ALTER TABLE public.tracks
+  ALTER COLUMN review_status SET DEFAULT 'pending';
+
+UPDATE public.tracks
+SET file_url = regexp_replace(
+  file_url,
+  '^https?://[^/]+/storage/v1/object/public/tracks/',
+  ''
+)
+WHERE file_url ~ '^https?://[^/]+/storage/v1/object/public/tracks/';
+
+UPDATE public.tracks
+SET cover_art_url = regexp_replace(
+  cover_art_url,
+  '^https?://[^/]+/storage/v1/object/public/covers/',
+  ''
+)
+WHERE cover_art_url ~ '^https?://[^/]+/storage/v1/object/public/covers/';
+
+UPDATE public.albums
+SET cover_art_url = regexp_replace(
+  cover_art_url,
+  '^https?://[^/]+/storage/v1/object/public/covers/',
+  ''
+)
+WHERE cover_art_url ~ '^https?://[^/]+/storage/v1/object/public/covers/';
+
+ALTER TABLE public.tracks ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Gospel catalog tracks are readable" ON public.tracks;
+CREATE POLICY "Gospel catalog tracks are readable"
+  ON public.tracks FOR SELECT
+  USING (
+    public.is_catalog_admin()
+    OR (review_status = 'approved' AND is_public = true)
+  );
+
+DROP POLICY IF EXISTS "Only admins add gospel catalog tracks" ON public.tracks;
+CREATE POLICY "Only admins add gospel catalog tracks"
+  ON public.tracks FOR INSERT
+  WITH CHECK (public.is_catalog_admin());
+
+DROP POLICY IF EXISTS "Only admins update gospel catalog tracks" ON public.tracks;
+CREATE POLICY "Only admins update gospel catalog tracks"
+  ON public.tracks FOR UPDATE
+  USING (public.is_catalog_admin())
+  WITH CHECK (public.is_catalog_admin());
+
+DROP POLICY IF EXISTS "Only admins delete gospel catalog tracks" ON public.tracks;
+CREATE POLICY "Only admins delete gospel catalog tracks"
+  ON public.tracks FOR DELETE
+  USING (public.is_catalog_admin());
+
+DROP POLICY IF EXISTS "Restrict gospel catalog track reads" ON public.tracks;
+CREATE POLICY "Restrict gospel catalog track reads"
+  ON public.tracks AS RESTRICTIVE FOR SELECT
+  USING (
+    public.is_catalog_admin()
+    OR (review_status = 'approved' AND is_public = true)
+  );
+
+DROP POLICY IF EXISTS "Restrict gospel catalog track inserts" ON public.tracks;
+CREATE POLICY "Restrict gospel catalog track inserts"
+  ON public.tracks AS RESTRICTIVE FOR INSERT
+  WITH CHECK (public.is_catalog_admin());
+
+DROP POLICY IF EXISTS "Restrict gospel catalog track updates" ON public.tracks;
+CREATE POLICY "Restrict gospel catalog track updates"
+  ON public.tracks AS RESTRICTIVE FOR UPDATE
+  USING (public.is_catalog_admin())
+  WITH CHECK (public.is_catalog_admin());
+
+DROP POLICY IF EXISTS "Restrict gospel catalog track deletes" ON public.tracks;
+CREATE POLICY "Restrict gospel catalog track deletes"
+  ON public.tracks AS RESTRICTIVE FOR DELETE
+  USING (public.is_catalog_admin());
+
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('tracks', 'tracks', false), ('covers', 'covers', false)
+ON CONFLICT (id) DO UPDATE SET
+  public = false,
+  file_size_limit = 52428800;
+
+UPDATE storage.buckets
+SET file_size_limit = 5242880,
+    allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+WHERE id = 'covers';
+
+UPDATE storage.buckets
+SET file_size_limit = 52428800,
+    allowed_mime_types = ARRAY['audio/mpeg']
+WHERE id = 'tracks';
+
+DROP POLICY IF EXISTS "Gospel catalog media is readable" ON storage.objects;
+CREATE POLICY "Gospel catalog media is readable"
+  ON storage.objects FOR SELECT
+  USING (
+    bucket_id IN ('tracks', 'covers')
+    AND (
+      public.is_catalog_admin()
+      OR EXISTS (
+        SELECT 1
+        FROM public.tracks t
+        WHERE t.review_status = 'approved'
+          AND t.is_public = true
+          AND (
+            (bucket_id = 'tracks' AND t.file_url = name)
+            OR (bucket_id = 'covers' AND t.cover_art_url = name)
+          )
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM public.albums a
+        WHERE bucket_id = 'covers'
+          AND a.cover_art_url = name
+          AND a.is_public = true
+      )
+    )
+  );
+
+DROP POLICY IF EXISTS "Only admins upload gospel catalog media" ON storage.objects;
+CREATE POLICY "Only admins upload gospel catalog media"
+  ON storage.objects FOR INSERT
+  WITH CHECK (bucket_id IN ('tracks', 'covers') AND public.is_catalog_admin());
+
+DROP POLICY IF EXISTS "Only admins update gospel catalog media" ON storage.objects;
+CREATE POLICY "Only admins update gospel catalog media"
+  ON storage.objects FOR UPDATE
+  USING (bucket_id IN ('tracks', 'covers') AND public.is_catalog_admin())
+  WITH CHECK (bucket_id IN ('tracks', 'covers') AND public.is_catalog_admin());
+
+DROP POLICY IF EXISTS "Only admins delete gospel catalog media" ON storage.objects;
+CREATE POLICY "Only admins delete gospel catalog media"
+  ON storage.objects FOR DELETE
+  USING (bucket_id IN ('tracks', 'covers') AND public.is_catalog_admin());
+
+DROP POLICY IF EXISTS "Restrict gospel catalog media reads" ON storage.objects;
+CREATE POLICY "Restrict gospel catalog media reads"
+  ON storage.objects AS RESTRICTIVE FOR SELECT
+  USING (
+    bucket_id NOT IN ('tracks', 'covers')
+    OR public.is_catalog_admin()
+    OR EXISTS (
+      SELECT 1
+      FROM public.tracks t
+      WHERE t.review_status = 'approved'
+        AND t.is_public = true
+        AND (
+          (bucket_id = 'tracks' AND t.file_url = name)
+          OR (bucket_id = 'covers' AND t.cover_art_url = name)
+        )
+    )
+    OR EXISTS (
+        SELECT 1
+        FROM public.albums a
+        WHERE bucket_id = 'covers'
+          AND a.cover_art_url = name
+          AND a.is_public = true
+    )
+  );
+
+DROP POLICY IF EXISTS "Restrict gospel catalog media inserts" ON storage.objects;
+CREATE POLICY "Restrict gospel catalog media inserts"
+  ON storage.objects AS RESTRICTIVE FOR INSERT
+  WITH CHECK (
+    bucket_id NOT IN ('tracks', 'covers') OR public.is_catalog_admin()
+  );
+
+DROP POLICY IF EXISTS "Restrict gospel catalog media updates" ON storage.objects;
+CREATE POLICY "Restrict gospel catalog media updates"
+  ON storage.objects AS RESTRICTIVE FOR UPDATE
+  USING (bucket_id NOT IN ('tracks', 'covers') OR public.is_catalog_admin())
+  WITH CHECK (bucket_id NOT IN ('tracks', 'covers') OR public.is_catalog_admin());
+
+DROP POLICY IF EXISTS "Restrict gospel catalog media deletes" ON storage.objects;
+CREATE POLICY "Restrict gospel catalog media deletes"
+  ON storage.objects AS RESTRICTIVE FOR DELETE
+  USING (bucket_id NOT IN ('tracks', 'covers') OR public.is_catalog_admin());
+
+-- After creating the first admin user, run as a Supabase project owner:
+-- UPDATE auth.users
+-- SET raw_app_meta_data = COALESCE(raw_app_meta_data, '{}'::jsonb)
+--     || '{"role":"admin"}'::jsonb
+-- WHERE email = 'admin@example.com';
+-- Sign out and back in so the new app_metadata claim is present in the JWT.
