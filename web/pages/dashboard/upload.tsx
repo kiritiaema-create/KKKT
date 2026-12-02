@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { supabase } from "@/supabase/client";
 import { createTrack } from "@/supabase/queries/tracks";
@@ -12,7 +12,8 @@ import { toast } from "sonner";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { useSessionProfile } from "@/hooks/useSessionProfile";
-import { parseBuffer } from "music-metadata-browser";
+import type { EmbeddedCoverWorkerResponse } from "@/lib/extractEmbeddedCover";
+import { getAudioFileError } from "@/lib/audioUploadValidation";
 import { Info } from "lucide-react";
 
 const genres = [
@@ -33,6 +34,7 @@ export default function UploadPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const manualCoverSelected = useRef(false);
   const router = useRouter();
   const {
     profile,
@@ -48,29 +50,46 @@ export default function UploadPage() {
 
   useEffect(() => {
     if (!file) {
+      manualCoverSelected.current = false;
       setCoverFile(null);
       return;
     }
 
-    file
-      .arrayBuffer()
-      .then((buffer) => parseBuffer(new Uint8Array(buffer)))
-      .then((metadata) => {
-        const picture = metadata.common.picture?.[0];
-        if (picture) {
-          const imageData = new Uint8Array(picture.data.byteLength);
-          imageData.set(picture.data);
-          const blob = new Blob([imageData.buffer], { type: picture.format });
-          setCoverFile(
-            new File([blob], `embedded.${picture.format.split("/")[1] || "jpg"}`, {
-              type: picture.format,
-            }),
-          );
-        }
-      })
-      .catch(() => {
-        // Embedded artwork is optional; the administrator can choose a cover.
-      });
+    if (manualCoverSelected.current) return;
+
+    let active = true;
+    const worker = new Worker(
+      new URL("../../workers/embeddedCover.worker.ts", import.meta.url),
+      { type: "module" },
+    );
+    worker.onmessage = (event: MessageEvent<EmbeddedCoverWorkerResponse>) => {
+      worker.terminate();
+      if (
+        !active ||
+        manualCoverSelected.current ||
+        event.data.type !== "cover"
+      ) {
+        return;
+      }
+
+      const imageData = new Uint8Array(event.data.data.byteLength);
+      imageData.set(event.data.data);
+      const blob = new Blob([imageData.buffer], { type: event.data.format });
+      setCoverFile(
+        new File(
+          [blob],
+          `embedded.${event.data.format.split("/")[1] || "jpg"}`,
+          { type: event.data.format },
+        ),
+      );
+    };
+    worker.onerror = () => worker.terminate();
+    worker.postMessage(file);
+
+    return () => {
+      active = false;
+      worker.terminate();
+    };
   }, [file]);
 
   const run = async () => {
@@ -78,15 +97,9 @@ export default function UploadPage() {
     setError("");
     setSuccess("");
 
-    const isMp3 =
-      file.name.toLowerCase().endsWith(".mp3") &&
-      (!file.type || file.type === "audio/mpeg");
-    if (!isMp3) {
-      setError("Choose an MP3 audio file.");
-      return;
-    }
-    if (file.size > 50 * 1024 * 1024) {
-      setError("File too large: maximum 50 MB.");
+    const fileError = getAudioFileError(file);
+    if (fileError) {
+      setError(fileError);
       return;
     }
     if (coverFile && (!coverFile.type.startsWith("image/") || coverFile.size > 5 * 1024 * 1024)) {
@@ -247,7 +260,20 @@ WHERE email = 'admin@example.com';`}</code>
                 <Input
                   type="file"
                   accept="audio/mpeg,.mp3"
-                  onChange={(event) => setFile(event.target.files?.[0] || null)}
+                  onChange={(event) => {
+                    const selectedFile = event.target.files?.[0] || null;
+                    setError("");
+                    const fileError = selectedFile
+                      ? getAudioFileError(selectedFile)
+                      : null;
+                    if (fileError) {
+                      setFile(null);
+                      setError(fileError);
+                      return;
+                    }
+                    if (!manualCoverSelected.current) setCoverFile(null);
+                    setFile(selectedFile);
+                  }}
                 />
               </label>
               <label className="block space-y-2 text-sm font-medium">
@@ -296,9 +322,10 @@ WHERE email = 'admin@example.com';`}</code>
                 <Input
                   type="file"
                   accept="image/*"
-                  onChange={(event) =>
-                    setCoverFile(event.target.files?.[0] || null)
-                  }
+                  onChange={(event) => {
+                    manualCoverSelected.current = true;
+                    setCoverFile(event.target.files?.[0] || null);
+                  }}
                 />
               </label>
               <p className="flex items-start gap-2 text-xs text-muted-foreground">

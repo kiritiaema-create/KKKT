@@ -54,6 +54,7 @@ CREATE POLICY "Gospel catalog tracks are readable"
   ON public.tracks FOR SELECT
   USING (
     public.is_catalog_admin()
+    OR owner_id = auth.uid()
     OR (review_status = 'approved' AND is_public = true)
   );
 
@@ -78,6 +79,7 @@ CREATE POLICY "Restrict gospel catalog track reads"
   ON public.tracks AS RESTRICTIVE FOR SELECT
   USING (
     public.is_catalog_admin()
+    OR owner_id = auth.uid()
     OR (review_status = 'approved' AND is_public = true)
   );
 
@@ -96,6 +98,8 @@ DROP POLICY IF EXISTS "Restrict gospel catalog track deletes" ON public.tracks;
 CREATE POLICY "Restrict gospel catalog track deletes"
   ON public.tracks AS RESTRICTIVE FOR DELETE
   USING (public.is_catalog_admin());
+
+GRANT SELECT, INSERT ON TABLE public.tracks TO authenticated;
 
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('tracks', 'tracks', false), ('covers', 'covers', false)
@@ -125,6 +129,15 @@ CREATE POLICY "Gospel catalog media is readable"
         FROM public.tracks t
         WHERE t.review_status = 'approved'
           AND t.is_public = true
+          AND (
+            (bucket_id = 'tracks' AND t.file_url = name)
+            OR (bucket_id = 'covers' AND t.cover_art_url = name)
+          )
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM public.tracks t
+        WHERE t.owner_id = auth.uid()
           AND (
             (bucket_id = 'tracks' AND t.file_url = name)
             OR (bucket_id = 'covers' AND t.cover_art_url = name)
@@ -167,6 +180,15 @@ CREATE POLICY "Restrict gospel catalog media reads"
       FROM public.tracks t
       WHERE t.review_status = 'approved'
         AND t.is_public = true
+        AND (
+          (bucket_id = 'tracks' AND t.file_url = name)
+          OR (bucket_id = 'covers' AND t.cover_art_url = name)
+        )
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM public.tracks t
+      WHERE t.owner_id = auth.uid()
         AND (
           (bucket_id = 'tracks' AND t.file_url = name)
           OR (bucket_id = 'covers' AND t.cover_art_url = name)
