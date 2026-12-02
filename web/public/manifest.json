@@ -1,12 +1,12 @@
 {
   "name": "MetaWave Gospel",
-  "short_name": "MetaWave Gospel",
+  "short_name": "MetaWave",
   "description": "A reviewed gospel music catalog with admin-managed audio submissions.",
   "lang": "en-US",
   "start_url": "/?source=pwa",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#fff",
+  "background_color": "#f5f7f5",
   "theme_color": "#236b4a",
   "icons": [
     {

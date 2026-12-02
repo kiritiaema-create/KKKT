@@ -19,6 +19,7 @@ describe("tracks queries", () => {
       update: jest.fn().mockReturnThis(),
       delete: jest.fn().mockReturnThis(),
       single: jest.fn(),
+      maybeSingle: jest.fn(),
     };
 
     supabase.from.mockReturnValue(builder);
@@ -115,6 +116,28 @@ describe("tracks queries", () => {
     expect(supabase.storage.from).toHaveBeenCalledWith("tracks");
     expect(createSignedUrl).toHaveBeenCalledWith("u3/audio.mp3", 3600);
     expect(result[0].file_url).toBe("https://example.test/signed-audio");
+  });
+
+  test("getApprovedTrackById only returns approved public tracks", async () => {
+    const approved = {
+      id: "7",
+      owner_id: "u7",
+      title: "Approved track",
+      file_url: "https://example.test/audio.mp3",
+      is_public: true,
+      genre: "Gospel",
+      review_status: "approved",
+      created_at: "c",
+      updated_at: "u",
+    };
+    builder.maybeSingle.mockResolvedValueOnce({ data: approved, error: null });
+
+    const result = await tracks.getApprovedTrackById("7");
+
+    expect(builder.eq).toHaveBeenNthCalledWith(1, "id", "7");
+    expect(builder.eq).toHaveBeenNthCalledWith(2, "review_status", "approved");
+    expect(builder.eq).toHaveBeenNthCalledWith(3, "is_public", true);
+    expect(result.title).toBe("Approved track");
   });
 
   test("createTrack inserts and returns new track", async () => {

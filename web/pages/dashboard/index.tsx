@@ -17,8 +17,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import JSZip from "jszip";
 import { supabase } from "@/supabase/client";
+import { exportTracks } from "@/supabase/trackExport";
 import { v4 as uuid } from "uuid";
 import { CheckSquare, Square, Image, DownloadCloud } from "lucide-react";
 import Head from "next/head";
@@ -31,6 +31,7 @@ export default function LibraryPage() {
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchFile, setBatchFile] = useState<File | null>(null);
   const [batchLoading, setBatchLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   // Redirect to login only after we've confirmed the user is not authenticated
   useEffect(() => {
@@ -66,20 +67,25 @@ export default function LibraryPage() {
     !!tracks && tracks.length > 0 && selected.size === tracks.length;
 
   const exportZip = async () => {
-    if (!tracks || selected.size === 0) return;
-    const zip = new JSZip();
-    const chosen = tracks.filter((t) => selected.has(t.id));
-    for (const t of chosen) {
-      const buf = await fetch(t.file_url).then((r) => r.arrayBuffer());
-      zip.file(`${t.title}.mp3`, buf);
+    if (!tracks || selected.size === 0 || exporting) return;
+    setExporting(true);
+    try {
+      const blob = await exportTracks([...selected]);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "tracks.zip";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not export tracks.",
+      );
+    } finally {
+      setExporting(false);
     }
-    const blob = await zip.generateAsync({ type: "blob" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "tracks.zip";
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   const handleBatchCover = async () => {
@@ -205,10 +211,11 @@ export default function LibraryPage() {
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={selected.size === 0}
+                    disabled={selected.size === 0 || exporting}
                     onClick={exportZip}
                   >
-                    <DownloadCloud className="h-4 w-4" /> Download ZIP
+                    <DownloadCloud className="h-4 w-4" />{" "}
+                    {exporting ? "Preparing ZIP..." : "Download ZIP"}
                   </Button>
                 </div>
               </>

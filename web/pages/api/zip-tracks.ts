@@ -9,9 +9,12 @@ const UUID_PATTERN =
 
 type ExportTrack = {
   id: string;
+  owner_id: string;
   title: string;
   file_url: string;
   file_size: number | null;
+  is_public: boolean;
+  review_status: string;
 };
 
 function isExportTrack(value: unknown): value is ExportTrack {
@@ -19,8 +22,11 @@ function isExportTrack(value: unknown): value is ExportTrack {
   const track = value as Record<string, unknown>;
   return (
     typeof track.id === "string" &&
+    typeof track.owner_id === "string" &&
     typeof track.title === "string" &&
     typeof track.file_url === "string" &&
+    typeof track.is_public === "boolean" &&
+    typeof track.review_status === "string" &&
     (track.file_size === null ||
       (typeof track.file_size === "number" && Number.isFinite(track.file_size)))
   );
@@ -137,18 +143,22 @@ export default async function handler(
   try {
     const { data, error } = await supabase
       .from("tracks")
-      .select("id,title,file_url,file_size")
-      .in("id", [...new Set(trackIds as string[])])
-      .eq("review_status", "approved")
-      .eq("is_public", true);
+      .select("id,owner_id,title,file_url,file_size,is_public,review_status")
+      .in("id", [...new Set(trackIds as string[])]);
     if (error || !Array.isArray(data)) {
       tracksInvalid = true;
     } else {
-      tracks = data.filter(isExportTrack);
-      tracksInvalid = tracks.length !== data.length;
+      const rows: unknown[] = data;
+      const parsedTracks = rows.filter(isExportTrack);
+      tracksInvalid = parsedTracks.length !== data.length;
+      tracks = parsedTracks.filter(
+        (track) =>
+          (track.is_public && track.review_status === "approved") ||
+          track.owner_id === userData.user.id,
+      );
     }
   } catch {
-    return res.status(502).json({ error: "Could not load approved tracks." });
+    return res.status(502).json({ error: "Could not load selected tracks." });
   }
 
   if (tracksInvalid) {
@@ -181,7 +191,7 @@ export default async function handler(
       return res.status(502).json({ error: "Could not prepare an approved track." });
     }
     if (signedError || !signedData?.signedUrl) {
-      return res.status(502).json({ error: "Could not prepare an approved track." });
+      return res.status(502).json({ error: "Could not prepare a selected track." });
     }
 
     try {
@@ -190,7 +200,7 @@ export default async function handler(
         signal: AbortSignal.timeout(20_000),
       });
       if (!response.ok) {
-        return res.status(502).json({ error: "Could not download an approved track." });
+        return res.status(502).json({ error: "Could not download a selected track." });
       }
       const audio = await readBoundedBody(
         response,
@@ -200,10 +210,12 @@ export default async function handler(
       zip.file(safeFilename(track.title, track.id), audio);
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "Could not download an approved track.";
+        error instanceof Error
+          ? error.message
+          : "Could not download a selected track.";
       const tooLarge = message.includes("export size limit");
       return res.status(tooLarge ? 413 : 502).json({
-        error: tooLarge ? message : "Could not download an approved track.",
+        error: tooLarge ? message : "Could not download a selected track.",
       });
     }
   }

@@ -11,7 +11,17 @@ export default function Document() {
           name="description"
           content="Browse reviewed gospel music in the MetaWave Gospel catalog."
         />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta
+          name="viewport"
+          content="width=device-width, initial-scale=1, viewport-fit=cover"
+        />
+        <meta name="theme-color" content="#236b4a" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta
+          name="apple-mobile-web-app-status-bar-style"
+          content="default"
+        />
+        <meta name="apple-mobile-web-app-title" content="MetaWave" />
 
         {/* PWA Manifest & Theme */}
         <link rel="manifest" href="/manifest.json" />
@@ -71,7 +81,7 @@ export default function Document() {
         {/* Sitemap */}
         <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
       </Head>
-      <body className="bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-800 text-neutral-100 antialiased">
+      <body className="antialiased">
         <Main />
         <NextScript />
       </body>

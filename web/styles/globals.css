@@ -5,18 +5,12 @@
 
 @custom-variant dark (&:is(.dark *));
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
 html {
   font-family: "Open Sans", sans-serif;
   scroll-behavior: smooth;
   width: 100%;
   overflow-x: hidden;
+  color-scheme: light;
 }
 
 body {
@@ -24,6 +18,14 @@ body {
   color: var(--foreground);
   width: 100%;
   overflow-x: hidden;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+body.has-audio-player {
+  padding-bottom: calc(8rem + env(safe-area-inset-bottom));
 }
 
 #__next {

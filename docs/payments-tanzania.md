@@ -2,7 +2,27 @@
 
 **Status:** No payment collection is implemented or enabled. The app must not
 take real charges until merchant onboarding and sandbox verification are
-complete.
+complete. The website can optionally expose a test-only validation form; it
+does not create orders, grant access, or contact a payment provider.
+
+## Website test-only validation
+
+The staging UI is hidden unless `NEXT_PUBLIC_CHECKOUT_TEST_MODE=true` is set
+at build time. The server endpoint separately requires
+`CHECKOUT_TEST_MODE=true`. These flags only expose validation of sign-in,
+approved public track selection, selected method, and acknowledgement of the
+draft listener terms. The endpoint does not persist a request, initiate a
+payment, or grant an entitlement. The form intentionally shows that no price
+is configured; it must not be presented as a paid checkout.
+
+The available methods in the test selector are M-Pesa, Airtel Money, Mixx by
+Yas, and HaloPesa. They are labels for testing form validation only, not a
+claim that a provider is integrated or available. Do not enter payment
+credentials. Do not enable either test flag in a live customer build.
+
+The listener terms are a draft at `/purchase-terms`; final license, access,
+refund, tax, support, and data-handling provisions still require provider
+confirmation and Tanzania-aware legal review.
 
 ## Confirmed product direction
 
@@ -11,8 +31,9 @@ individual song prices in Tanzanian shillings (TZS). There is no automatic
 artist payout or revenue split in the current design.
 
 Requested mobile-money methods are M-Pesa, Airtel Money, Mixx by Yas (formerly
-Tigo Pesa), and HaloPesa. The repository currently has no payment schema,
-checkout, provider API, webhook, or purchase entitlement implementation.
+Tigo Pesa), and HaloPesa. The repository currently has no payment schema, live checkout, provider API,
+webhook, or purchase-entitlement implementation. Its optional test endpoint
+only validates a request and explicitly returns a not-paid state.
 Approved tracks are presently publicly playable/downloadable, so a checkout
 button alone would not protect paid audio.
 

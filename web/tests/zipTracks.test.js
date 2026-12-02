@@ -7,13 +7,16 @@ const handler = require("../pages/api/zip-tracks").default;
 const JSZip = require("jszip");
 
 const trackId = "11111111-1111-4111-8111-111111111111";
+let query;
 
 function makeQuery(result) {
   const query = {
+    result,
     select: jest.fn(() => query),
     in: jest.fn(() => query),
     eq: jest.fn(() => query),
-    then: (resolve, reject) => Promise.resolve(result).then(resolve, reject),
+    then: (resolve, reject) =>
+      Promise.resolve(query.result).then(resolve, reject),
   };
   return query;
 }
@@ -47,16 +50,20 @@ function makeRequest({ method = "POST", authorization, body = {} } = {}) {
 }
 
 beforeEach(() => {
+  createClient.mockReset();
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://project.example.test";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-anon-key";
   global.fetch = jest.fn();
-  const query = makeQuery({
+  query = makeQuery({
     data: [
       {
         id: trackId,
+        owner_id: "owner-2",
         title: "../Praise",
         file_url: "approved/praise.mp3",
         file_size: 4,
+        is_public: true,
+        review_status: "approved",
       },
     ],
     error: null,
@@ -160,11 +167,78 @@ describe("track ZIP API", () => {
       }),
     );
     const archive = await JSZip.loadAsync(response.body);
-    expect(Object.keys(archive.files)).toEqual([
-      "__Praise-11111111.mp3",
-    ]);
+    expect(Object.keys(archive.files)).toEqual(["__Praise-11111111.mp3"]);
     const query = createClient.mock.results[0].value.from.mock.results[0].value;
-    expect(query.eq).toHaveBeenNthCalledWith(1, "review_status", "approved");
-    expect(query.eq).toHaveBeenNthCalledWith(2, "is_public", true);
+    expect(query.select).toHaveBeenCalledWith(
+      "id,owner_id,title,file_url,file_size,is_public,review_status",
+    );
+    expect(query.in).toHaveBeenCalledWith("id", [trackId]);
+  });
+
+  test("allows owners to export their private or unreviewed tracks", async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    let read = false;
+    global.fetch.mockResolvedValue({
+      ok: true,
+      headers: { get: () => String(bytes.byteLength) },
+      body: {
+        getReader: () => ({
+          read: async () => {
+            if (read) return { done: true };
+            read = true;
+            return { done: false, value: bytes };
+          },
+          cancel: jest.fn(),
+        }),
+      },
+    });
+    query.result.data = [
+      {
+        id: trackId,
+        owner_id: "user-1",
+        title: "My Draft",
+        file_url: "private/draft.mp3",
+        file_size: 3,
+        is_public: false,
+        review_status: "pending",
+      },
+    ];
+    const response = makeResponse();
+
+    await handler(
+      makeRequest({
+        authorization: "Bearer user-token",
+        body: { trackIds: [trackId] },
+      }),
+      response,
+    );
+
+    expect(response.statusCode).toBe(200);
+  });
+
+  test("does not export another user's private or unreviewed track", async () => {
+    query.result.data = [
+      {
+        id: trackId,
+        owner_id: "owner-2",
+        title: "Unapproved",
+        file_url: "private/unapproved.mp3",
+        file_size: 4,
+        is_public: false,
+        review_status: "pending",
+      },
+    ];
+    const response = makeResponse();
+
+    await handler(
+      makeRequest({
+        authorization: "Bearer user-token",
+        body: { trackIds: [trackId] },
+      }),
+      response,
+    );
+
+    expect(response.statusCode).toBe(404);
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 });

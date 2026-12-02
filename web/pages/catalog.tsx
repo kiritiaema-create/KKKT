@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Head from "next/head";
+import Link from "next/link";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { TrackCard } from "@/components/tracks/TrackCard";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Track, getApprovedTracks } from "@/supabase/queries/tracks";
 import { getCachedApprovedCatalog, saveApprovedCatalog } from "@/supabase/offlineMusic";
@@ -16,7 +18,7 @@ export default function CatalogPage() {
   const [genre, setGenre] = useState("All styles");
   const [error, setError] = useState("");
   const [online, setOnline] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, setRefreshing] = useState(true);
   const [cacheSaved, setCacheSaved] = useState(false);
 
   const refreshCatalog = useCallback(async () => {
@@ -156,8 +158,11 @@ export default function CatalogPage() {
             <div>
               <h2 className="text-xl font-semibold tracking-tight">Explore the catalog</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                {tracks?.length ?? 0} reviewed{" "}
-                {(tracks?.length ?? 0) === 1 ? "track" : "tracks"}
+                {tracks === null
+                  ? "Loading reviewed music..."
+                  : `${tracks.length} reviewed ${
+                      tracks.length === 1 ? "track" : "tracks"
+                    }`}
               </p>
             </div>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -165,7 +170,7 @@ export default function CatalogPage() {
               Download songs to listen offline
             </div>
           </div>
-          <div className="mb-8 grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
+          <div className="mb-4">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -176,42 +181,103 @@ export default function CatalogPage() {
                 className="h-11 rounded-xl bg-card pl-10 shadow-sm"
               />
             </div>
-            <select
-              aria-label="Filter by gospel style"
-              className="h-11 rounded-xl border border-input bg-card px-3 text-sm shadow-sm"
-              value={genre}
-              onChange={(event) => setGenre(event.target.value)}
+          </div>
+          <div className="mb-8">
+            <p id="catalog-style-label" className="mb-2 text-sm font-medium">
+              Filter by style
+            </p>
+            <div
+              role="group"
+              aria-labelledby="catalog-style-label"
+              className="flex gap-2 overflow-x-auto pb-2"
             >
               {genres.map((value) => (
-                <option key={value} value={value}>
+                <Button
+                  key={value}
+                  type="button"
+                  variant={genre === value ? "default" : "outline"}
+                  aria-pressed={genre === value}
+                  onClick={() => setGenre(value)}
+                  className="min-h-11 shrink-0 rounded-full"
+                >
                   {value}
-                </option>
+                </Button>
               ))}
-            </select>
+            </div>
           </div>
-          {error && (
-            <p
+          {error && tracks !== null && (
+            <div
               role="status"
-              className="mb-6 rounded-xl border border-border bg-muted/30 p-4 text-sm"
+              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 p-4 text-sm"
             >
-              {error}
-            </p>
+              <p>{error}</p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void refreshCatalog()}
+                disabled={refreshing}
+                className="min-h-11"
+              >
+                {refreshing ? "Refreshing..." : "Try again"}
+              </Button>
+            </div>
           )}
           {tracks === null && refreshing ? (
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {Array.from({ length: 4 }, (_, index) => (
-                <Skeleton key={index} className="h-80 rounded-xl" />
+                <div
+                  key={index}
+                  aria-hidden="true"
+                  className="space-y-4 rounded-2xl border border-border/70 bg-card/60 p-4"
+                >
+                  <Skeleton className="aspect-square rounded-xl" />
+                  <Skeleton className="h-5 w-3/4" />
+                  <Skeleton className="h-4 w-1/2" />
+                  <Skeleton className="h-11 w-full rounded-lg" />
+                </div>
               ))}
             </div>
           ) : tracks === null ? (
-            <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm">
-              {error || "Catalog is unavailable."}
-            </p>
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm"
+            >
+              <p>{error || "Catalog is unavailable."}</p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void refreshCatalog()}
+                disabled={refreshing}
+                className="min-h-11"
+              >
+                {refreshing ? "Refreshing..." : "Try again"}
+              </Button>
+            </div>
           ) : visibleTracks.length ? (
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div
+              className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+              aria-live="polite"
+              aria-busy={refreshing}
+            >
               {visibleTracks.map((track) => (
-                <div key={track.id}>
+                <div key={track.id} className="min-w-0">
                   <TrackCard track={track} onChanged={() => {}} />
+                  {process.env.NEXT_PUBLIC_CHECKOUT_TEST_MODE === "true" &&
+                    track.is_public &&
+                    track.review_status === "approved" && (
+                      <div className="px-4 pt-2">
+                        <Button asChild size="sm" variant="outline" className="w-full">
+                          <Link
+                            href={{
+                              pathname: "/checkout/test",
+                              query: { trackId: track.id },
+                            }}
+                          >
+                            Test checkout (no payment)
+                          </Link>
+                        </Button>
+                      </div>
+                    )}
                   <p className="px-4 pt-2 text-xs text-muted-foreground">
                     {track.genre || "Gospel"}
                   </p>
@@ -221,10 +287,29 @@ export default function CatalogPage() {
           ) : (
             <div className="rounded-3xl border border-dashed border-border bg-muted/20 p-12 text-center">
               <Music2 className="mx-auto h-8 w-8 text-muted-foreground/70" />
-              <h2 className="mt-3 text-lg font-semibold">No music to show yet</h2>
+              <h2 className="mt-3 text-lg font-semibold">
+                {tracks.length === 0
+                  ? "No approved songs yet"
+                  : "No songs match these filters"}
+              </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                Try a different search, or visit again after music is reviewed.
+                {tracks.length === 0
+                  ? "Approved songs will appear here after they are reviewed."
+                  : "Try another search or style, or clear your filters."}
               </p>
+              {tracks.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setSearch("");
+                    setGenre("All styles");
+                  }}
+                  className="mt-5 min-h-11"
+                >
+                  Clear filters
+                </Button>
+              )}
             </div>
           )}
         </div>

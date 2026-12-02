@@ -1,99 +1,122 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import WaveSurfer from "wavesurfer.js";
-import { useTheme } from "next-themes";
+import { useAudioPlayer, AudioTrack } from "./AudioPlayerProvider";
 import { Button } from "@/components/ui/button";
-import { Play, Pause } from "lucide-react";
+import { Activity, LoaderCircle, Pause, Play } from "lucide-react";
 
 export default function AudioPlayerWave({
   src,
+  track,
   small = false,
   showPlayButton = true,
 }: {
   src: string;
+  track: Omit<AudioTrack, "src">;
   small?: boolean;
   showPlayButton?: boolean;
 }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const ws = useRef<WaveSurfer | null>(null);
-  const { resolvedTheme } = useTheme();
-  const [ready, setReady] = useState(false);
-  const [playing, setPlaying] = useState(false);
-
-  useEffect(() => {
-    if (!containerRef.current) return;
-
-    // swallow AbortError from Wavesurfer XHR aborts
-    const onUnhandled = (e: PromiseRejectionEvent) => {
-      if (e.reason?.name === "AbortError") e.preventDefault();
-    };
-    window.addEventListener("unhandledrejection", onUnhandled);
-
-    // destroy any existing instance
-    ws.current?.destroy();
-
-    // read computed CSS variables for actual colors
-    const styles = getComputedStyle(document.documentElement);
-    const wave1 = styles.getPropertyValue("--primary").trim();
-    const wave2 = styles.getPropertyValue("--primary-foreground").trim();
-    const prog1 = styles.getPropertyValue("--accent").trim();
-    const prog2 = styles.getPropertyValue("--accent-foreground").trim();
-
-    // create new Wavesurfer with gradient stops
-    ws.current = WaveSurfer.create({
-      container: containerRef.current,
-      barWidth: 2,
-      cursorWidth: 1,
-      height: small ? 60 : 100,
-      waveColor: [wave1, wave2],
-      progressColor: [prog1, prog2],
-    });
-
-    ws.current.load(src);
-    ws.current.on("ready", () => setReady(true));
-    ws.current.on("finish", () => setPlaying(false));
-    ws.current.on("play", () => setPlaying(true));
-    ws.current.on("pause", () => setPlaying(false));
-
-    return () => {
-      try {
-        ws.current?.stop();
-        ws.current?.empty();
-        ws.current?.unAll();
-        ws.current?.destroy();
-      } catch {
-        // ignore cleanup errors
-      }
-      ws.current = null;
-      window.removeEventListener("unhandledrejection", onUnhandled);
-    };
-  }, [src, small, resolvedTheme]);
-
-  const toggle = () => {
-    if (!ready || !ws.current) return;
-    ws.current.playPause();
-    // playing state will be updated by on('play') / on('pause')
-  };
+  const {
+    track: currentTrack,
+    status,
+    playing,
+    currentTime,
+    duration,
+    playTrack,
+    togglePlayback,
+    seekTo,
+  } = useAudioPlayer();
+  const isCurrent = currentTrack?.id === track.id;
+  const isPlaying = isCurrent && playing;
+  const isLoading =
+    isCurrent && (status === "loading" || status === "buffering");
+  const label = isCurrent
+    ? isLoading
+      ? status === "buffering"
+        ? "Buffering audio"
+        : "Loading audio"
+      : status === "error"
+        ? "Playback error"
+        : isPlaying
+          ? "Now playing"
+          : "Paused"
+    : "Tap play to listen";
 
   return (
-    <div className="flex items-center gap-3 p-2">
+    <div className={`flex items-center gap-3 p-2 ${small ? "min-h-16" : "min-h-20"}`}>
       {showPlayButton && (
         <Button
-          size="sm"
+          type="button"
+          size="icon"
           variant="outline"
-          onClick={toggle}
-          disabled={!ready}
-          className="flex-shrink-0"
+          onClick={() =>
+            isCurrent
+              ? togglePlayback()
+              : playTrack({
+                  ...track,
+                  src,
+                })
+          }
+          disabled={!src}
+          aria-label={`${isPlaying ? "Pause" : "Play"} ${track.title}`}
+          className="min-h-11 min-w-11 shrink-0"
         >
-          {playing ? (
-            <Pause className="h-4 w-4" />
+          {isLoading ? (
+            <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden />
+          ) : isPlaying ? (
+            <Pause className="h-5 w-5" aria-hidden />
           ) : (
-            <Play className="h-4 w-4" />
+            <Play className="h-5 w-5" aria-hidden />
           )}
         </Button>
       )}
-      <div className="flex-1" ref={containerRef} />
+      <div className="min-w-0 flex-1">
+        {isCurrent ? (
+          <div className="flex items-center gap-2">
+            <input
+              type="range"
+              min={0}
+              max={Math.max(duration, 1)}
+              step={1}
+              value={Math.min(currentTime, Math.max(duration, 1))}
+              disabled={!duration || isLoading}
+              aria-label={`Seek in ${track.title}`}
+              onChange={(event) => {
+                const target = Number(event.target.value);
+                if (Number.isFinite(target)) {
+                  seekTo(target);
+                }
+              }}
+              className="h-11 min-w-0 flex-1 cursor-pointer accent-primary disabled:cursor-not-allowed"
+            />
+            {isPlaying && (
+              <Activity
+                className="h-4 w-4 shrink-0 animate-pulse text-primary"
+                aria-hidden="true"
+              />
+            )}
+          </div>
+        ) : (
+          <div
+            aria-hidden="true"
+            className="h-1.5 overflow-hidden rounded-full bg-muted"
+          >
+            <div className="h-full w-1/4 rounded-full bg-primary/40" />
+          </div>
+        )}
+        <p
+          role={isCurrent ? "status" : undefined}
+          aria-live={isCurrent ? "polite" : undefined}
+          className={`truncate text-xs ${
+            isCurrent && status === "error"
+              ? "text-destructive"
+              : isCurrent && isPlaying
+                ? "font-medium text-primary"
+                : "text-muted-foreground"
+          }`}
+        >
+          {label}
+        </p>
+      </div>
     </div>
   );
 }

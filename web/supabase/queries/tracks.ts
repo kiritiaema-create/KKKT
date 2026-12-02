@@ -79,6 +79,18 @@ export async function getApprovedTracks(): Promise<Track[]> {
   return Promise.all(tracks.map(withSignedMedia));
 }
 
+export async function getApprovedTrackById(id: string): Promise<Track | null> {
+  const { data, error } = await supabase
+    .from("tracks")
+    .select("*")
+    .eq("id", id)
+    .eq("review_status", "approved")
+    .eq("is_public", true)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? withSignedMedia(TrackSchema.parse(data)) : null;
+}
+
 export async function getPendingTracks(): Promise<Track[]> {
   const { data, error } = await supabase
     .from("tracks")

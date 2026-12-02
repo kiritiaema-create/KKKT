@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useEffect, useState, useCallback } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { supabase } from "@/supabase/client";
@@ -24,57 +24,30 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useSessionProfile } from "@/hooks/useSessionProfile";
 import type { Profile } from "@/supabase/queries/profiles";
+import { useTheme } from "next-themes";
+import { PwaInstallButton } from "@/components/PwaInstallButton";
 
 type Theme = "light" | "dark" | "system";
 
 function ThemeToggle() {
   const [mounted, setMounted] = useState(false);
-  const [theme, setTheme] = useState<Theme>("system");
-
-  const applyTheme = useCallback((newTheme: Theme) => {
-    const root = document.documentElement;
-    if (newTheme === "light") {
-      root.classList.remove("dark");
-      localStorage.setItem("theme", "light");
-    } else if (newTheme === "dark") {
-      root.classList.add("dark");
-      localStorage.setItem("theme", "dark");
-    } else {
-      localStorage.removeItem("theme");
-      if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
-        root.classList.add("dark");
-      } else {
-        root.classList.remove("dark");
-      }
-    }
-    setTheme(newTheme);
-  }, []);
+  const { theme = "system", setTheme } = useTheme();
 
   useEffect(() => {
     setMounted(true);
-    const stored = localStorage.getItem("theme") as Theme | null;
-    const initial: Theme =
-      stored === "light" || stored === "dark" ? stored : "system";
-    applyTheme(initial);
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const listener = () => {
-      if (!localStorage.getItem("theme")) {
-        applyTheme("system");
-      }
-    };
-    media.addEventListener("change", listener);
-    return () => media.removeEventListener("change", listener);
-  }, [applyTheme]);
+  }, []);
 
   if (!mounted) return null;
+  const activeTheme: Theme =
+    theme === "light" || theme === "dark" ? theme : "system";
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" aria-label="Toggle theme">
-          {theme === "light" ? (
+          {activeTheme === "light" ? (
             <Sun className="h-5 w-5" />
-          ) : theme === "dark" ? (
+          ) : activeTheme === "dark" ? (
             <Moon className="h-5 w-5" />
           ) : (
             <Monitor className="h-5 w-5" />
@@ -83,25 +56,25 @@ function ThemeToggle() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-36">
         <DropdownMenuItem
-          onSelect={() => applyTheme("light")}
+          onSelect={() => setTheme("light")}
           className={`flex items-center gap-2 ${
-            theme === "light" ? "bg-primary/10 text-primary font-semibold" : ""
+            activeTheme === "light" ? "bg-primary/10 text-primary font-semibold" : ""
           }`}
         >
           <Sun className="h-4 w-4" /> Light
         </DropdownMenuItem>
         <DropdownMenuItem
-          onSelect={() => applyTheme("dark")}
+          onSelect={() => setTheme("dark")}
           className={`flex items-center gap-2 ${
-            theme === "dark" ? "bg-primary/10 text-primary font-semibold" : ""
+            activeTheme === "dark" ? "bg-primary/10 text-primary font-semibold" : ""
           }`}
         >
           <Moon className="h-4 w-4" /> Dark
         </DropdownMenuItem>
         <DropdownMenuItem
-          onSelect={() => applyTheme("system")}
+          onSelect={() => setTheme("system")}
           className={`flex items-center gap-2 ${
-            theme === "system" ? "bg-primary/10 text-primary font-semibold" : ""
+            activeTheme === "system" ? "bg-primary/10 text-primary font-semibold" : ""
           }`}
         >
           <Monitor className="h-4 w-4" /> System
@@ -136,7 +109,7 @@ function Header({
   return (
     <header className="sticky top-0 z-40 border-b border-border/70 bg-background/85 shadow-sm backdrop-blur-xl">
       <div className="mx-auto flex max-w-7xl items-center gap-6 px-4 py-3 sm:px-6">
-        <Link href="/" className="group flex items-center gap-3 font-bold text-lg">
+        <Link href="/" className="group flex min-h-11 items-center gap-3 font-bold text-lg">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-primary/70 text-primary-foreground shadow-sm transition-transform group-hover:scale-105">
             <Music2 className="h-5 w-5" />
           </span>
@@ -186,6 +159,7 @@ function Header({
             </Link>
           )}
           <ThemeToggle />
+          <PwaInstallButton />
           <Link href="/downloads" aria-label="Offline downloads">
             <Button
               variant="ghost"
@@ -197,7 +171,7 @@ function Header({
           </Link>
           {profile && (
             <Link href={`/dashboard/profile`}>
-              <Avatar className="h-9 w-9 hover:ring-2 ring-primary transition">
+              <Avatar className="h-11 w-11 hover:ring-2 ring-primary transition">
                 <AvatarImage src={profile.avatar_url || ""} />
                 <AvatarFallback>{profile.name?.[0] || "U"}</AvatarFallback>
               </Avatar>
@@ -239,10 +213,16 @@ function Footer() {
         {/* Social Icons */}
         <div className="flex items-center gap-6">
           <Link
+            href="/purchase-terms"
+            className="flex min-h-11 items-center text-sm text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
+          >
+            Purchase terms (draft)
+          </Link>
+          <Link
             href="https://github.com/hoangsonww"
             target="_blank"
             rel="noopener noreferrer"
-            className="group text-muted-foreground transition"
+            className="group flex min-h-11 min-w-11 items-center justify-center text-muted-foreground transition"
             aria-label="GitHub"
           >
             <Github className="h-5 w-5 group-hover:text-primary transition-colors" />
@@ -251,7 +231,7 @@ function Footer() {
             href="https://linkedin.com/in/hoangsonw"
             target="_blank"
             rel="noopener noreferrer"
-            className="group text-muted-foreground transition"
+            className="group flex min-h-11 min-w-11 items-center justify-center text-muted-foreground transition"
             aria-label="LinkedIn"
           >
             <Linkedin className="h-5 w-5 group-hover:text-primary transition-colors" />
@@ -266,7 +246,7 @@ function navActive(router: ReturnType<typeof useRouter>, path: string) {
   const { pathname } = router;
   const isExact = path === "/dashboard";
   const active = isExact ? pathname === path : pathname.startsWith(path);
-  return `rounded-full px-3 py-2 transition-colors hover:text-primary ${
+  return `inline-flex min-h-11 items-center rounded-full px-3 py-2 transition-colors hover:text-primary ${
     active
       ? "bg-background text-primary shadow-sm"
       : "text-muted-foreground"

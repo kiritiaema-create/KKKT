@@ -9,6 +9,7 @@ import { Calendar, Clock, HardDrive, Folder, RefreshCw } from "lucide-react";
 import AudioPlayerWave from "@/components/wave/AudioPlayerWave";
 import { OfflineDownloadButton } from "./OfflineDownloadButton";
 import { getOfflineAudioUrl } from "@/supabase/offlineMusic";
+import { useAudioPlayer } from "@/components/wave/AudioPlayerProvider";
 
 function formatDuration(sec: number | null | undefined) {
   if (!sec || isNaN(sec)) return "–";
@@ -25,6 +26,7 @@ export function TrackCard({
   onChanged: () => void;
 }) {
   const router = useRouter();
+  const { isCurrentSource } = useAudioPlayer();
   const [duration, setDuration] = useState("–");
   const [audioSrc, setAudioSrc] = useState(track.file_url);
   const openTrack = () => {
@@ -47,9 +49,11 @@ export function TrackCard({
       .catch(() => setAudioSrc(track.file_url));
     return () => {
       active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (objectUrl && !isCurrentSource(objectUrl)) {
+        URL.revokeObjectURL(objectUrl);
+      }
     };
-  }, [track.id, track.file_url]);
+  }, [track.id, track.file_url, isCurrentSource]);
 
   useEffect(() => {
     if (!audioSrc) return;
@@ -68,10 +72,7 @@ export function TrackCard({
       onClick={openTrack}
       className="block no-underline"
     >
-      <Card
-        style={{ width: 300 }}
-        className="group overflow-hidden border-border/60 bg-card/70 backdrop-blur transition hover:shadow-lg hover:border-primary cursor-pointer"
-      >
+      <Card className="group h-full w-full cursor-pointer overflow-hidden border-border/60 bg-card/70 backdrop-blur transition hover:border-primary hover:shadow-lg">
         {/* cover */}
         <CardHeader className="p-0 mt-2">
           <div className="relative">
@@ -144,7 +145,16 @@ export function TrackCard({
             onClick={(e) => e.stopPropagation()}
           >
             {audioSrc ? (
-              <AudioPlayerWave src={audioSrc} small />
+              <AudioPlayerWave
+                src={audioSrc}
+                track={{
+                  id: track.id,
+                  title: track.title,
+                  artist: track.artist,
+                  coverArt: track.cover_art_url,
+                }}
+                small
+              />
             ) : (
               <p className="p-3 text-xs text-muted-foreground">
                 Download this song while online to play it offline.

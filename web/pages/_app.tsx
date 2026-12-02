@@ -3,6 +3,8 @@ import type { AppProps } from "next/app";
 import { Toaster } from "sonner";
 import MetaUpdater from "@/components/MetaUpdater";
 import { useEffect } from "react";
+import { ThemeProvider } from "next-themes";
+import { AudioPlayerProvider } from "@/components/wave/AudioPlayerProvider";
 
 export default function App({ Component, pageProps }: AppProps) {
   useEffect(() => {
@@ -17,10 +19,12 @@ export default function App({ Component, pageProps }: AppProps) {
   }, []);
 
   return (
-    <>
-      <MetaUpdater />
-      <Component {...pageProps} />
-      <Toaster theme="dark" position="bottom-right" />
-    </>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+      <AudioPlayerProvider>
+        <MetaUpdater />
+        <Component {...pageProps} />
+        <Toaster theme="system" position="bottom-right" />
+      </AudioPlayerProvider>
+    </ThemeProvider>
   );
 }

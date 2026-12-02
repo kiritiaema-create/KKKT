@@ -58,7 +58,9 @@ export default function UploadPage() {
       .then((metadata) => {
         const picture = metadata.common.picture?.[0];
         if (picture) {
-          const blob = new Blob([picture.data], { type: picture.format });
+          const imageData = new Uint8Array(picture.data.byteLength);
+          imageData.set(picture.data);
+          const blob = new Blob([imageData.buffer], { type: picture.format });
           setCoverFile(
             new File([blob], `embedded.${picture.format.split("/")[1] || "jpg"}`, {
               type: picture.format,
