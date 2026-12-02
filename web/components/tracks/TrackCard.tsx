@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Track } from "@/supabase/queries/tracks";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -10,13 +10,7 @@ import AudioPlayerWave from "@/components/wave/AudioPlayerWave";
 import { OfflineDownloadButton } from "./OfflineDownloadButton";
 import { getOfflineAudioUrl } from "@/supabase/offlineMusic";
 import { useAudioPlayer } from "@/components/wave/AudioPlayerProvider";
-
-function formatDuration(sec: number | null | undefined) {
-  if (!sec || isNaN(sec)) return "–";
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
+import { formatTrackDuration } from "./trackCardUtils";
 
 export function TrackCard({
   track,
@@ -27,8 +21,11 @@ export function TrackCard({
 }) {
   const router = useRouter();
   const { isCurrentSource } = useAudioPlayer();
-  const [duration, setDuration] = useState("–");
+  const cardRef = useRef<HTMLDivElement>(null);
   const [audioSrc, setAudioSrc] = useState(track.file_url);
+  const [duration, setDuration] = useState(
+    formatTrackDuration(track.duration_secs),
+  );
   const openTrack = () => {
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
     router.push(`/tracks/${track.id}`);
@@ -56,19 +53,52 @@ export function TrackCard({
   }, [track.id, track.file_url, isCurrentSource]);
 
   useEffect(() => {
-    if (!audioSrc) return;
-    const audio = new Audio(audioSrc);
-    const handler = () => setDuration(formatDuration(audio.duration));
-    audio.addEventListener("loadedmetadata", handler);
-    return () => {
-      audio.removeEventListener("loadedmetadata", handler);
-      audio.pause();
-      audio.src = "";
+    if (track.duration_secs || !audioSrc || !cardRef.current) return;
+
+    let audio: HTMLAudioElement | null = null;
+    let observer: IntersectionObserver | null = null;
+    let onLoadedMetadata: (() => void) | null = null;
+    const loadDuration = () => {
+      if (audio) return;
+      audio = new Audio();
+      audio.preload = "metadata";
+      onLoadedMetadata = () =>
+        setDuration(formatTrackDuration(audio?.duration));
+      audio.addEventListener("loadedmetadata", onLoadedMetadata);
+      audio.src = audioSrc;
     };
-  }, [audioSrc]);
+
+    if (typeof IntersectionObserver === "undefined") {
+      loadDuration();
+    } else {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            observer?.disconnect();
+            loadDuration();
+          }
+        },
+        { rootMargin: "200px" },
+      );
+      observer.observe(cardRef.current);
+    }
+
+    return () => {
+      observer?.disconnect();
+      if (audio) {
+        if (onLoadedMetadata) {
+          audio.removeEventListener("loadedmetadata", onLoadedMetadata);
+        }
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+      }
+    };
+  }, [audioSrc, track.duration_secs]);
 
   return (
     <div
+      ref={cardRef}
       onClick={openTrack}
       className="block no-underline"
     >

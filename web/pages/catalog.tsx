@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import Head from "next/head";
 import Link from "next/link";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -16,6 +22,8 @@ export default function CatalogPage() {
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [search, setSearch] = useState("");
   const [genre, setGenre] = useState("All styles");
+  const deferredSearch = useDeferredValue(search);
+  const deferredGenre = useDeferredValue(genre);
   const [error, setError] = useState("");
   const [online, setOnline] = useState(true);
   const [refreshing, setRefreshing] = useState(true);
@@ -89,13 +97,20 @@ export default function CatalogPage() {
     ],
     [tracks],
   );
-  const visibleTracks = (tracks ?? []).filter((track) => {
-    const query = search.trim().toLowerCase();
-    const matchesText =
-      !query ||
-      `${track.title} ${track.artist ?? ""} ${track.genre}`.toLowerCase().includes(query);
-    return matchesText && (genre === "All styles" || track.genre === genre);
-  });
+  const visibleTracks = useMemo(() => {
+    const query = deferredSearch.trim().toLowerCase();
+    return (tracks ?? []).filter((track) => {
+      const matchesText =
+        !query ||
+        `${track.title} ${track.artist ?? ""} ${track.genre}`
+          .toLowerCase()
+          .includes(query);
+      return (
+        matchesText &&
+        (deferredGenre === "All styles" || track.genre === deferredGenre)
+      );
+    });
+  }, [deferredGenre, deferredSearch, tracks]);
 
   return (
     <>
