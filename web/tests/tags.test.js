@@ -29,7 +29,7 @@ describe("tags queries", () => {
     const fake = [
       {
         id: "t1",
-        user_id: "u1",
+        owner_id: "u1",
         name: "Rock",
         category: null,
         created_at: "a",
@@ -37,7 +37,7 @@ describe("tags queries", () => {
       },
       {
         id: "t2",
-        user_id: "u1",
+        owner_id: "u1",
         name: "Jazz",
         category: "Genre",
         created_at: "c",
@@ -48,14 +48,14 @@ describe("tags queries", () => {
 
     const res = await tags.getTagsByUser("u1");
     expect(supabase.from).toHaveBeenCalledWith("tags");
-    expect(builder.eq).toHaveBeenCalledWith("user_id", "u1");
+    expect(builder.eq).toHaveBeenCalledWith("owner_id", "u1");
     expect(res).toEqual(fake);
   });
 
   test("getTagById returns a single tag", async () => {
     const one = {
       id: "t1",
-      user_id: "u1",
+      owner_id: "u1",
       name: "Pop",
       category: null,
       created_at: "x",
@@ -70,7 +70,7 @@ describe("tags queries", () => {
   });
 
   test("createTag inserts and returns new tag", async () => {
-    const input = { user_id: "u2", name: "EDM", category: null };
+    const input = { owner_id: "u2", name: "EDM", category: null };
     const created = { ...input, id: "t3", created_at: "m", updated_at: "n" };
     builder.single.mockResolvedValueOnce({ data: created, error: null });
 
@@ -84,7 +84,7 @@ describe("tags queries", () => {
     const patch = { id: "t4", name: "Chill", category: "Mood" };
     const updated = {
       id: "t4",
-      user_id: "u3",
+      owner_id: "u3",
       name: "Chill",
       category: "Mood",
       created_at: "p",

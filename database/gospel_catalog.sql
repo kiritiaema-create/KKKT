@@ -27,6 +27,52 @@ $$;
 REVOKE ALL ON FUNCTION public.is_public_album_cover(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.is_public_album_cover(text) TO anon, authenticated;
 
+CREATE OR REPLACE FUNCTION public.can_read_album_cover(p_object_path text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.albums AS album
+    WHERE album.cover_art_url = p_object_path
+      AND (
+        album.owner_id = auth.uid()
+        OR (
+          album.is_public IS TRUE
+          AND split_part(p_object_path, '/', 1) = 'albums'
+          AND split_part(p_object_path, '/', 2) = album.id::text
+          AND split_part(p_object_path, '/', 3) <> ''
+        )
+      )
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.can_read_album_cover(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.can_read_album_cover(text) TO anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.is_owner_album_cover_path(p_object_path text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.albums AS album
+    WHERE album.owner_id = auth.uid()
+      AND split_part(p_object_path, '/', 1) = 'albums'
+      AND split_part(p_object_path, '/', 2) = album.id::text
+      AND split_part(p_object_path, '/', 3) <> ''
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.is_owner_album_cover_path(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_owner_album_cover_path(text) TO anon, authenticated;
+
 ALTER TABLE public.tracks
   ADD COLUMN IF NOT EXISTS genre text NOT NULL DEFAULT 'Gospel',
   ADD COLUMN IF NOT EXISTS review_status text NOT NULL DEFAULT 'pending';
@@ -118,6 +164,7 @@ CREATE POLICY "Restrict gospel catalog track deletes"
   USING (public.is_catalog_admin());
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.tracks TO authenticated;
+GRANT SELECT ON TABLE public.tracks TO anon;
 
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('tracks', 'tracks', false), ('covers', 'covers', false)
@@ -161,25 +208,50 @@ CREATE POLICY "Gospel catalog media is readable"
             OR (bucket_id = 'covers' AND t.cover_art_url = name)
           )
       )
-      OR (bucket_id = 'covers' AND public.is_public_album_cover(name))
+      OR (bucket_id = 'covers' AND public.can_read_album_cover(name))
+      OR (bucket_id = 'covers' AND public.is_owner_album_cover_path(name))
     )
   );
 
 DROP POLICY IF EXISTS "Only admins upload gospel catalog media" ON storage.objects;
 CREATE POLICY "Only admins upload gospel catalog media"
   ON storage.objects FOR INSERT
-  WITH CHECK (bucket_id IN ('tracks', 'covers') AND public.is_catalog_admin());
+  WITH CHECK (
+    bucket_id IN ('tracks', 'covers')
+    AND (
+      public.is_catalog_admin()
+      OR (bucket_id = 'covers' AND public.is_owner_album_cover_path(name))
+    )
+  );
 
 DROP POLICY IF EXISTS "Only admins update gospel catalog media" ON storage.objects;
 CREATE POLICY "Only admins update gospel catalog media"
   ON storage.objects FOR UPDATE
-  USING (bucket_id IN ('tracks', 'covers') AND public.is_catalog_admin())
-  WITH CHECK (bucket_id IN ('tracks', 'covers') AND public.is_catalog_admin());
+  USING (
+    bucket_id IN ('tracks', 'covers')
+    AND (
+      public.is_catalog_admin()
+      OR (bucket_id = 'covers' AND public.is_owner_album_cover_path(name))
+    )
+  )
+  WITH CHECK (
+    bucket_id IN ('tracks', 'covers')
+    AND (
+      public.is_catalog_admin()
+      OR (bucket_id = 'covers' AND public.is_owner_album_cover_path(name))
+    )
+  );
 
 DROP POLICY IF EXISTS "Only admins delete gospel catalog media" ON storage.objects;
 CREATE POLICY "Only admins delete gospel catalog media"
   ON storage.objects FOR DELETE
-  USING (bucket_id IN ('tracks', 'covers') AND public.is_catalog_admin());
+  USING (
+    bucket_id IN ('tracks', 'covers')
+    AND (
+      public.is_catalog_admin()
+      OR (bucket_id = 'covers' AND public.is_owner_album_cover_path(name))
+    )
+  );
 
 DROP POLICY IF EXISTS "Restrict gospel catalog media reads" ON storage.objects;
 CREATE POLICY "Restrict gospel catalog media reads"
@@ -206,30 +278,41 @@ CREATE POLICY "Restrict gospel catalog media reads"
           OR (bucket_id = 'covers' AND t.cover_art_url = name)
         )
     )
-    OR (bucket_id = 'covers' AND public.is_public_album_cover(name))
+    OR (bucket_id = 'covers' AND public.can_read_album_cover(name))
+    OR (bucket_id = 'covers' AND public.is_owner_album_cover_path(name))
   );
 
 DROP POLICY IF EXISTS "Restrict gospel catalog media inserts" ON storage.objects;
 CREATE POLICY "Restrict gospel catalog media inserts"
   ON storage.objects AS RESTRICTIVE FOR INSERT
   WITH CHECK (
-    bucket_id NOT IN ('tracks', 'covers') OR public.is_catalog_admin()
+    bucket_id NOT IN ('tracks', 'covers')
+    OR public.is_catalog_admin()
+    OR (bucket_id = 'covers' AND public.is_owner_album_cover_path(name))
   );
 
 DROP POLICY IF EXISTS "Restrict gospel catalog media updates" ON storage.objects;
 CREATE POLICY "Restrict gospel catalog media updates"
   ON storage.objects AS RESTRICTIVE FOR UPDATE
-  USING (bucket_id NOT IN ('tracks', 'covers') OR public.is_catalog_admin())
-  WITH CHECK (bucket_id NOT IN ('tracks', 'covers') OR public.is_catalog_admin());
+  USING (
+    bucket_id NOT IN ('tracks', 'covers')
+    OR public.is_catalog_admin()
+    OR (bucket_id = 'covers' AND public.is_owner_album_cover_path(name))
+  )
+  WITH CHECK (
+    bucket_id NOT IN ('tracks', 'covers')
+    OR public.is_catalog_admin()
+    OR (bucket_id = 'covers' AND public.is_owner_album_cover_path(name))
+  );
 
 DROP POLICY IF EXISTS "Restrict gospel catalog media deletes" ON storage.objects;
 CREATE POLICY "Restrict gospel catalog media deletes"
   ON storage.objects AS RESTRICTIVE FOR DELETE
-  USING (bucket_id NOT IN ('tracks', 'covers') OR public.is_catalog_admin());
+  USING (
+    bucket_id NOT IN ('tracks', 'covers')
+    OR public.is_catalog_admin()
+    OR (bucket_id = 'covers' AND public.is_owner_album_cover_path(name))
+  );
 
--- After creating the first admin user, run as a Supabase project owner:
--- UPDATE auth.users
--- SET raw_app_meta_data = COALESCE(raw_app_meta_data, '{}'::jsonb)
---     || '{"role":"admin"}'::jsonb
--- WHERE email = 'admin@example.com';
--- Sign out and back in so the new app_metadata claim is present in the JWT.
+-- To keep one designated admin per project, follow the guarded procedure in
+-- docs/supabase-gospel-setup.md as the Supabase project owner.

@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const TagSchema = z.object({
   id: z.string(),
-  user_id: z.string(),
+  owner_id: z.string(),
   name: z.string(),
   category: z.string().nullable().optional(),
   created_at: z.string(),
@@ -23,11 +23,11 @@ const UpdateTagSchema = CreateTagSchema.partial().extend({
 });
 export type UpdateTagInput = z.infer<typeof UpdateTagSchema>;
 
-export async function getTagsByUser(user_id: string): Promise<Tag[]> {
+export async function getTagsByUser(owner_id: string): Promise<Tag[]> {
   const { data, error } = await supabase
     .from("tags")
     .select("*")
-    .eq("user_id", user_id)
+    .eq("owner_id", owner_id)
     .order("name", { ascending: true });
   if (error) throw error;
   return z.array(TagSchema).parse(data);
