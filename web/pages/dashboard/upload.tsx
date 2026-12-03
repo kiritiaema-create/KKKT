@@ -3,7 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { supabase } from "@/supabase/client";
-import { createTrack } from "@/supabase/queries/tracks";
+import {
+  createTrack,
+  TrackCreationRollbackError,
+} from "@/supabase/queries/tracks";
 import { v4 as uuid } from "uuid";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -166,21 +169,25 @@ export default function UploadPage() {
       setError(message);
       toast.error(message);
 
-      const cleanupErrors: string[] = [];
-      if (audioPath) {
-        const { error: cleanupError } = await supabase.storage
-          .from("tracks")
-          .remove([audioPath]);
-        if (cleanupError) cleanupErrors.push(cleanupError.message);
-      }
-      if (coverPath) {
-        const { error: cleanupError } = await supabase.storage
-          .from("covers")
-          .remove([coverPath]);
-        if (cleanupError) cleanupErrors.push(cleanupError.message);
-      }
-      if (cleanupErrors.length) {
-        toast.error(`Could not clean up uploaded files: ${cleanupErrors.join("; ")}`);
+      if (!(caught instanceof TrackCreationRollbackError)) {
+        const cleanupErrors: string[] = [];
+        if (audioPath) {
+          const { error: cleanupError } = await supabase.storage
+            .from("tracks")
+            .remove([audioPath]);
+          if (cleanupError) cleanupErrors.push(cleanupError.message);
+        }
+        if (coverPath) {
+          const { error: cleanupError } = await supabase.storage
+            .from("covers")
+            .remove([coverPath]);
+          if (cleanupError) cleanupErrors.push(cleanupError.message);
+        }
+        if (cleanupErrors.length) {
+          toast.error(
+            `Could not clean up uploaded files: ${cleanupErrors.join("; ")}`,
+          );
+        }
       }
     } finally {
       setLoading(false);

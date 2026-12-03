@@ -165,6 +165,93 @@ describe("tracks queries", () => {
     expect(res).toEqual(created);
   });
 
+  test("createTrack deletes its inserted row when media signing fails", async () => {
+    const input = {
+      owner_id: "u4",
+      title: "New",
+      artist: null,
+      album_id: null,
+      track_date: null,
+      file_url: "u4/audio.mp3",
+      file_size: 321,
+      duration_secs: 30,
+      cover_art_url: null,
+      is_public: false,
+      waveform_data: null,
+      genre: "Gospel",
+      review_status: "pending",
+    };
+    const created = { ...input, id: "n2", created_at: "t1", updated_at: "t2" };
+    const signingError = { message: "album permission denied" };
+    const cleanupBuilder = {
+      delete: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      maybeSingle: jest.fn().mockResolvedValue({
+        data: { id: "n2" },
+        error: null,
+      }),
+    };
+    const createSignedUrl = jest.fn().mockResolvedValue({
+      data: null,
+      error: signingError,
+    });
+    supabase.storage = {
+      from: jest.fn().mockReturnValue({ createSignedUrl }),
+    };
+    builder.single.mockResolvedValueOnce({ data: created, error: null });
+    supabase.from
+      .mockReturnValueOnce(builder)
+      .mockReturnValueOnce(cleanupBuilder);
+
+    await expect(tracks.createTrack(input)).rejects.toBe(signingError);
+
+    expect(supabase.storage.from).toHaveBeenCalledWith("tracks");
+    expect(cleanupBuilder.delete).toHaveBeenCalled();
+    expect(cleanupBuilder.eq).toHaveBeenCalledWith("id", "n2");
+    expect(cleanupBuilder.select).toHaveBeenCalledWith("id");
+  });
+
+  test("createTrack reports when the inserted row cannot be removed", async () => {
+    const input = {
+      owner_id: "u4",
+      title: "New",
+      artist: null,
+      album_id: null,
+      track_date: null,
+      file_url: "u4/audio.mp3",
+      file_size: 321,
+      duration_secs: 30,
+      cover_art_url: null,
+      is_public: false,
+      waveform_data: null,
+      genre: "Gospel",
+      review_status: "pending",
+    };
+    const created = { ...input, id: "n3", created_at: "t1", updated_at: "t2" };
+    const createSignedUrl = jest.fn().mockResolvedValue({
+      data: null,
+      error: { message: "album permission denied" },
+    });
+    const cleanupBuilder = {
+      delete: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      maybeSingle: jest.fn().mockResolvedValue({ data: null, error: null }),
+    };
+    supabase.storage = {
+      from: jest.fn().mockReturnValue({ createSignedUrl }),
+    };
+    builder.single.mockResolvedValueOnce({ data: created, error: null });
+    supabase.from
+      .mockReturnValueOnce(builder)
+      .mockReturnValueOnce(cleanupBuilder);
+
+    await expect(tracks.createTrack(input)).rejects.toThrow(
+      "Track n3 was saved, but media signing failed (album permission denied) and the track row could not be removed (The track row was not deleted.). Uploaded files were retained.",
+    );
+  });
+
   test("updateTrack patches and returns updated track", async () => {
     const patch = { id: "5", title: "X" };
     const returned = {

@@ -56,6 +56,28 @@ async function withSignedMedia(track: Track): Promise<Track> {
   return { ...track, file_url: file_url!, cover_art_url };
 }
 
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    return error.message;
+  }
+  return String(error);
+}
+
+export class TrackCreationRollbackError extends Error {
+  constructor(trackId: string, signingError: unknown, cleanupError: unknown) {
+    super(
+      `Track ${trackId} was saved, but media signing failed (${errorMessage(signingError)}) and the track row could not be removed (${errorMessage(cleanupError)}). Uploaded files were retained. Resolve this track before retrying.`,
+    );
+    this.name = "TrackCreationRollbackError";
+  }
+}
+
 export async function getTracksByUser(user_id: string): Promise<Track[]> {
   const { data, error } = await supabase
     .from("tracks")
@@ -134,7 +156,30 @@ export async function createTrack(input: CreateTrackInput): Promise<Track> {
     .select()
     .single();
   if (error) throw error;
-  return withSignedMedia(TrackSchema.parse(data));
+  const track = TrackSchema.parse(data);
+  try {
+    return await withSignedMedia(track);
+  } catch (signingError) {
+    let cleanupError: unknown;
+    try {
+      const { data: deletedTrack, error: deleteError } = await supabase
+        .from("tracks")
+        .delete()
+        .eq("id", track.id)
+        .select("id")
+        .maybeSingle();
+      cleanupError =
+        deleteError ??
+        (deletedTrack ? null : new Error("The track row was not deleted."));
+    } catch (caught) {
+      cleanupError = caught;
+    }
+
+    if (cleanupError) {
+      throw new TrackCreationRollbackError(track.id, signingError, cleanupError);
+    }
+    throw signingError;
+  }
 }
 
 export async function updateTrack(input: UpdateTrackInput): Promise<Track> {

@@ -9,6 +9,24 @@ AS $$
   SELECT COALESCE(auth.jwt() -> 'app_metadata' ->> 'role' = 'admin', false);
 $$;
 
+CREATE OR REPLACE FUNCTION public.is_public_album_cover(p_object_path text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.albums AS album
+    WHERE album.cover_art_url = p_object_path
+      AND album.is_public IS TRUE
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.is_public_album_cover(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_public_album_cover(text) TO anon, authenticated;
+
 ALTER TABLE public.tracks
   ADD COLUMN IF NOT EXISTS genre text NOT NULL DEFAULT 'Gospel',
   ADD COLUMN IF NOT EXISTS review_status text NOT NULL DEFAULT 'pending';
@@ -99,7 +117,7 @@ CREATE POLICY "Restrict gospel catalog track deletes"
   ON public.tracks AS RESTRICTIVE FOR DELETE
   USING (public.is_catalog_admin());
 
-GRANT SELECT, INSERT ON TABLE public.tracks TO authenticated;
+GRANT SELECT, INSERT, DELETE ON TABLE public.tracks TO authenticated;
 
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('tracks', 'tracks', false), ('covers', 'covers', false)
@@ -143,13 +161,7 @@ CREATE POLICY "Gospel catalog media is readable"
             OR (bucket_id = 'covers' AND t.cover_art_url = name)
           )
       )
-      OR EXISTS (
-        SELECT 1
-        FROM public.albums a
-        WHERE bucket_id = 'covers'
-          AND a.cover_art_url = name
-          AND a.is_public = true
-      )
+      OR (bucket_id = 'covers' AND public.is_public_album_cover(name))
     )
   );
 
@@ -194,13 +206,7 @@ CREATE POLICY "Restrict gospel catalog media reads"
           OR (bucket_id = 'covers' AND t.cover_art_url = name)
         )
     )
-    OR EXISTS (
-        SELECT 1
-        FROM public.albums a
-        WHERE bucket_id = 'covers'
-          AND a.cover_art_url = name
-          AND a.is_public = true
-    )
+    OR (bucket_id = 'covers' AND public.is_public_album_cover(name))
   );
 
 DROP POLICY IF EXISTS "Restrict gospel catalog media inserts" ON storage.objects;
