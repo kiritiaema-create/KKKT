@@ -46,12 +46,15 @@ describe("gospel catalog SQL security", () => {
     expect(recoveryPatch).not.toMatch(/storage\.buckets|UPDATE public\.albums/i);
   });
 
-  test("grants admin-only track rollback while retaining the RLS guard", () => {
+  test("grants track updates while retaining the admin-only RLS guard", () => {
     expect(migration).toMatch(
-      /GRANT SELECT, INSERT, DELETE ON TABLE public\.tracks TO authenticated/,
+      /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public\.tracks TO authenticated/,
     );
     expect(recoveryPatch).toMatch(
-      /GRANT SELECT, INSERT, DELETE ON TABLE public\.tracks TO authenticated/,
+      /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public\.tracks TO authenticated/,
+    );
+    expect(migration).toMatch(
+      /CREATE POLICY "Only admins update gospel catalog tracks"[\s\S]*?FOR UPDATE[\s\S]*?USING \(public\.is_catalog_admin\(\)\)[\s\S]*?WITH CHECK \(public\.is_catalog_admin\(\)\)/,
     );
     expect(migration).toMatch(
       /CREATE POLICY "Restrict gospel catalog track deletes"[\s\S]*?FOR DELETE[\s\S]*?USING \(public\.is_catalog_admin\(\)\)/,

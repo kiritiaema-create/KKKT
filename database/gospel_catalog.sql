@@ -117,7 +117,7 @@ CREATE POLICY "Restrict gospel catalog track deletes"
   ON public.tracks AS RESTRICTIVE FOR DELETE
   USING (public.is_catalog_admin());
 
-GRANT SELECT, INSERT, DELETE ON TABLE public.tracks TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.tracks TO authenticated;
 
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('tracks', 'tracks', false), ('covers', 'covers', false)
