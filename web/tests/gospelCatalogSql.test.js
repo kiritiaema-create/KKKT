@@ -50,6 +50,9 @@ describe("gospel catalog SQL security", () => {
     expect(migration).toMatch(
       /GRANT SELECT, INSERT, DELETE ON TABLE public\.tracks TO authenticated/,
     );
+    expect(recoveryPatch).toMatch(
+      /GRANT SELECT, INSERT, DELETE ON TABLE public\.tracks TO authenticated/,
+    );
     expect(migration).toMatch(
       /CREATE POLICY "Restrict gospel catalog track deletes"[\s\S]*?FOR DELETE[\s\S]*?USING \(public\.is_catalog_admin\(\)\)/,
     );

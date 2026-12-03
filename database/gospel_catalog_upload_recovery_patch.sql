@@ -78,6 +78,6 @@ USING (
   OR (bucket_id = 'covers' AND public.is_public_album_cover(name))
 );
 
-GRANT DELETE ON TABLE public.tracks TO authenticated;
+GRANT SELECT, INSERT, DELETE ON TABLE public.tracks TO authenticated;
 
 COMMIT;

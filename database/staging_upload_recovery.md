@@ -11,7 +11,10 @@ function reveals only whether the supplied path is a public album cover.
 For an existing staging database that already has the named catalog policies,
 apply `database/gospel_catalog_upload_recovery_patch.sql` in the staging
 project's SQL Editor. It is repeatable and does not change bucket settings. Do
-not rerun the full `database/gospel_catalog.sql` just for this fix.
+not rerun the full `database/gospel_catalog.sql` just for this fix. The patch
+includes the required `SELECT`, `INSERT`, and `DELETE` table grants for
+authenticated clients; the existing RLS policies continue to limit writes to
+catalog admins.
 
 `createTrack()` removes the newly inserted track row if signed-URL creation
 fails. If that row cannot be removed, the upload page keeps the uploaded files
