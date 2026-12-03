@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { useSessionProfile } from "@/hooks/useSessionProfile";
+import { getAdminRouteAccess } from "@/lib/adminRouteAccess";
 import type { EmbeddedCoverWorkerResponse } from "@/lib/extractEmbeddedCover";
 import { getAudioFileError } from "@/lib/audioUploadValidation";
 import { Info } from "lucide-react";
@@ -47,9 +48,16 @@ export default function UploadPage() {
     profileError,
   } = useSessionProfile();
 
+  const routeAccess = getAdminRouteAccess(
+    loadingSession,
+    Boolean(user),
+    isAdmin,
+  );
+
   useEffect(() => {
-    if (!loadingSession && !user) router.replace("/login");
-  }, [loadingSession, user, router]);
+    if (routeAccess === "login") router.replace("/login");
+    else if (routeAccess === "catalog") router.replace("/catalog");
+  }, [routeAccess, router]);
 
   useEffect(() => {
     if (!file) {
@@ -194,7 +202,7 @@ export default function UploadPage() {
     }
   };
 
-  if (loadingSession) return null;
+  if (routeAccess !== "allowed") return null;
 
   return (
     <>

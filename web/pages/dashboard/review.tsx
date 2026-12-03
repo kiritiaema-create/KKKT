@@ -13,10 +13,16 @@ import {
   updateTrack,
 } from "@/supabase/queries/tracks";
 import { toast } from "sonner";
+import { getAdminRouteAccess } from "@/lib/adminRouteAccess";
 
 export default function ReviewPage() {
   const router = useRouter();
   const { profile, loading: sessionLoading, isAdmin } = useSessionProfile();
+  const routeAccess = getAdminRouteAccess(
+    sessionLoading,
+    Boolean(profile),
+    isAdmin,
+  );
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [busyTrack, setBusyTrack] = useState("");
   const [error, setError] = useState("");
@@ -34,11 +40,10 @@ export default function ReviewPage() {
   }, []);
 
   useEffect(() => {
-    if (sessionLoading) return;
-    if (!profile) router.replace("/login");
-    else if (!isAdmin) router.replace("/catalog");
-    else load();
-  }, [sessionLoading, profile, isAdmin, router, load]);
+    if (routeAccess === "login") router.replace("/login");
+    else if (routeAccess === "catalog") router.replace("/catalog");
+    else if (routeAccess === "allowed") load();
+  }, [routeAccess, router, load]);
 
   const review = async (track: Track, status: "approved" | "rejected") => {
     setBusyTrack(track.id);
@@ -60,7 +65,7 @@ export default function ReviewPage() {
     }
   };
 
-  if (sessionLoading || !isAdmin) return null;
+  if (routeAccess !== "allowed") return null;
 
   return (
     <>
